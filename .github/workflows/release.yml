@@ -1,0 +1,56 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - goos: darwin
+            goarch: amd64
+            asset_name: agentid-darwin-amd64
+          - goos: darwin
+            goarch: arm64
+            asset_name: agentid-darwin-arm64
+          - goos: linux
+            goarch: amd64
+            asset_name: agentid-linux-amd64
+          - goos: linux
+            goarch: arm64
+            asset_name: agentid-linux-arm64
+          - goos: windows
+            goarch: amd64
+            asset_name: agentid-windows-amd64.exe
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Build binary
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p dist
+          EXT=""
+          if [ "${GOOS}" = "windows" ]; then EXT=".exe"; fi
+          go build \
+            -ldflags "-X github.com/agent-id/agentid-cli/internal/version.Version=${GITHUB_REF_NAME} -X github.com/agent-id/agentid-cli/internal/version.Commit=${GITHUB_SHA}" \
+            -o "dist/${{ matrix.asset_name }}" \
+            ./cmd/agentid
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset_name }}
+          path: dist/${{ matrix.asset_name }}

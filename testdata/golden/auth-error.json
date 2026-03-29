@@ -1,0 +1,10 @@
+{
+  "error": {
+    "category": "auth",
+    "detail": "Invalid AGNT_KEY",
+    "message": "API request failed with HTTP 401",
+    "operation": "GET /v1/agents/me",
+    "status_code": 401
+  }
+}
+
