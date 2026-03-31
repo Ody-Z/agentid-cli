@@ -55,7 +55,7 @@ func TestJSONModeSuccessForAllShippedCommands(t *testing.T) {
 				"is_active":true,
 				"phone_number":{"id":"5d9c7874-1db1-4d32-9ef0-3f216a7bd0db","number":"+13156200700","country_iso2":"US","created_at":"2026-03-13T00:00:00Z"},
 				"email_inbox":{"id":"7bc353f3-540d-4c57-b4f7-3298b6ce8e89","address":"support@example.com","created_at":"2026-03-13T00:00:00Z"},
-				"wallet":{"id":"0db70fd2-0af2-4d91-a396-61ab8ea461ad","provider":"privy","chain":"base","address":"0xabc","custody":"self-custodial","status":"active","delegated":true,"created_at":"2026-03-13T00:00:00Z"},
+				"wallet":{"id":"0db70fd2-0af2-4d91-a396-61ab8ea461ad","provider":"privy","chain":"base","address":"0xabc","custody":"self-custodial","status":"active","delegated":true,"spend_policy":null,"created_at":"2026-03-13T00:00:00Z"},
 				"created_at":"2026-03-13T00:00:00Z"
 			}`,
 		},
@@ -95,6 +95,8 @@ func TestJSONModeSuccessForAllShippedCommands(t *testing.T) {
 				"items":[{
 					"id":"8a8f6a4c-9f23-4e7f-8948-3a39bde16b76",
 					"direction":"outbound",
+					"provider_message_id":null,
+					"internet_message_id":null,
 					"subject":"Hello from AgentID",
 					"from":"support@example.com",
 					"to":["user@example.com"],
@@ -190,15 +192,23 @@ func TestJSONModeSuccessForAllShippedCommands(t *testing.T) {
 				"data":{
 					"id":"8a8f6a4c-9f23-4e7f-8948-3a39bde16b76",
 					"direction":"outbound",
+					"from":null,
+					"internet_message_id":null,
+					"provider_message_id":null,
+					"subject":null,
 					"status":"queued",
 					"created_at":"2026-03-13T00:01:00+00:00",
 					"to":["user@example.com"],
 					"cc":[],
 					"bcc":[],
 					"reply_to":[],
+					"text":null,
+					"html":null,
 					"attachments":[],
 					"headers":{},
-					"parsed_data":{}
+					"parsed_data":{},
+					"received_at":null,
+					"sent_at":null
 				}
 			}`,
 		},
