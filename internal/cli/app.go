@@ -49,6 +49,19 @@ type errorPayload struct {
 	StatusCode int    `json:"status_code,omitempty"`
 }
 
+type helpPayload struct {
+	Name        string   `json:"name"`
+	Usage       string   `json:"usage"`
+	GlobalFlags []string `json:"global_flags"`
+	Commands    []string `json:"commands"`
+}
+
+type versionPayload struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+	String  string `json:"string"`
+}
+
 type usageError struct {
 	Message string
 }
@@ -74,35 +87,46 @@ func New(stdin io.Reader, stdout io.Writer, stderr io.Writer, getenv func(string
 func (a *App) Run(ctx context.Context, args []string) int {
 	opts, rest, err := parseGlobalFlags(args)
 	if err != nil {
-		a.writeLocalError(opts.JSON, client.ErrorCategoryConfig, err.Error(), nil, "", 0)
-		a.printRootHelp()
+		a.writeLocalError(client.ErrorCategoryConfig, err.Error(), nil, "", 0)
 		return ExitUsage
 	}
 
 	if len(rest) == 0 {
-		a.printRootHelp()
-		return ExitUsage
+		if err := output.WriteJSON(a.stdout, helpPayloadForCLI()); err != nil {
+			a.writeLocalError(client.ErrorCategoryAPI, err.Error(), nil, "", 0)
+			return ExitUnexpected
+		}
+		return ExitSuccess
 	}
 
 	switch rest[0] {
 	case "help":
-		a.printRootHelp()
+		if err := output.WriteJSON(a.stdout, helpPayloadForCLI()); err != nil {
+			a.writeLocalError(client.ErrorCategoryAPI, err.Error(), nil, "", 0)
+			return ExitUnexpected
+		}
 		return ExitSuccess
 	case "version":
-		_ = output.WriteLine(a.stdout, version.String())
+		if err := output.WriteJSON(a.stdout, versionPayload{
+			Version: version.Version,
+			Commit:  version.Commit,
+			String:  version.String(),
+		}); err != nil {
+			a.writeLocalError(client.ErrorCategoryAPI, err.Error(), nil, "", 0)
+			return ExitUnexpected
+		}
 		return ExitSuccess
 	}
 
 	cfg, err := config.Resolve(opts, a.getenv)
 	if err != nil {
-		a.writeLocalError(opts.JSON, client.ErrorCategoryConfig, err.Error(), nil, "", 0)
+		a.writeLocalError(client.ErrorCategoryConfig, err.Error(), nil, "", 0)
 		return ExitConfig
 	}
 
 	api := client.New(cfg.BaseURL, cfg.AGNTKey, cfg.Timeout, a.httpClient)
-
-	if err := a.dispatch(ctx, api, cfg.JSON, rest); err != nil {
-		return a.writeError(cfg.JSON, err)
+	if err := a.dispatch(ctx, api, rest); err != nil {
+		return a.writeError(err)
 	}
 
 	return ExitSuccess
@@ -113,7 +137,6 @@ func parseGlobalFlags(args []string) (config.GlobalOptions, []string, error) {
 	fs.SetOutput(io.Discard)
 
 	var opts config.GlobalOptions
-	fs.BoolVar(&opts.JSON, "json", false, "write machine-readable JSON")
 	fs.StringVar(&opts.BaseURL, "base-url", "", "override AgentID API base URL")
 	fs.StringVar(&opts.AGNTKey, "agnt-key", "", "override AGNT key")
 	fs.StringVar(&opts.Timeout, "timeout", "", "override request timeout")
@@ -125,22 +148,22 @@ func parseGlobalFlags(args []string) (config.GlobalOptions, []string, error) {
 	return opts, fs.Args(), nil
 }
 
-func (a *App) dispatch(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) dispatch(ctx context.Context, api *client.Client, args []string) error {
 	switch args[0] {
 	case "agent":
-		return a.runAgent(ctx, api, jsonMode, args[1:])
+		return a.runAgent(ctx, api, args[1:])
 	case "email":
-		return a.runEmail(ctx, api, jsonMode, args[1:])
+		return a.runEmail(ctx, api, args[1:])
 	case "sms":
-		return a.runSMS(ctx, api, jsonMode, args[1:])
+		return a.runSMS(ctx, api, args[1:])
 	case "wallet":
-		return a.runWallet(ctx, api, jsonMode, args[1:])
+		return a.runWallet(ctx, api, args[1:])
 	default:
 		return usageError{Message: fmt.Sprintf("unknown command %q", args[0])}
 	}
 }
 
-func (a *App) runAgent(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) runAgent(ctx context.Context, api *client.Client, args []string) error {
 	if len(args) != 1 || args[0] != "whoami" {
 		return usageError{Message: "usage: agentid agent whoami"}
 	}
@@ -150,48 +173,29 @@ func (a *App) runAgent(ctx context.Context, api *client.Client, jsonMode bool, a
 		return err
 	}
 
-	if jsonMode {
-		return output.WriteJSON(a.stdout, response)
-	}
-
-	_ = output.WriteLine(a.stdout, "Agent %s", response.ID)
-	_ = output.WriteLine(a.stdout, "active: %t", response.IsActive)
-	if response.Label != nil && *response.Label != "" {
-		_ = output.WriteLine(a.stdout, "label: %s", *response.Label)
-	}
-	if response.EmailInbox != nil {
-		_ = output.WriteLine(a.stdout, "email inbox: %s", response.EmailInbox.Address)
-	}
-	if response.PhoneNumber != nil {
-		_ = output.WriteLine(a.stdout, "phone number: %s", response.PhoneNumber.Number)
-	}
-	if response.Wallet != nil {
-		_ = output.WriteLine(a.stdout, "wallet: %s (%s)", response.Wallet.Address, response.Wallet.Chain)
-	}
-
-	return nil
+	return output.WriteJSON(a.stdout, response)
 }
 
-func (a *App) runEmail(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) runEmail(ctx context.Context, api *client.Client, args []string) error {
 	if len(args) == 0 {
-		return usageError{Message: "usage: agentid email <inbox|message|send> ..."}
+		return usageError{Message: "usage: agentid email <inbox|message|reply|send> ..."}
 	}
 
 	switch args[0] {
 	case "inbox":
-		return a.runEmailInbox(ctx, api, jsonMode, args[1:])
+		return a.runEmailInbox(ctx, api, args[1:])
 	case "message":
-		return a.runEmailMessage(ctx, api, jsonMode, args[1:])
+		return a.runEmailMessage(ctx, api, args[1:])
 	case "reply":
-		return a.runEmailReply(ctx, api, jsonMode, args[1:])
+		return a.runEmailReply(ctx, api, args[1:])
 	case "send":
-		return a.runEmailSend(ctx, api, jsonMode, args[1:])
+		return a.runEmailSend(ctx, api, args[1:])
 	default:
 		return usageError{Message: fmt.Sprintf("unknown email command %q", args[0])}
 	}
 }
 
-func (a *App) runEmailInbox(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) runEmailInbox(ctx context.Context, api *client.Client, args []string) error {
 	if len(args) == 0 || args[0] != "list" {
 		return usageError{Message: "usage: agentid email inbox list [--limit N] [--cursor CURSOR] [--direction DIR]"}
 	}
@@ -210,24 +214,10 @@ func (a *App) runEmailInbox(ctx context.Context, api *client.Client, jsonMode bo
 		return err
 	}
 
-	if jsonMode {
-		return output.WriteJSON(a.stdout, response)
-	}
-
-	_ = output.WriteLine(a.stdout, "messages: %d", len(response.Items))
-	for _, item := range response.Items {
-		subject := valueOr(item.Subject, "(no subject)")
-		from := valueOr(item.From, "(unknown sender)")
-		_ = output.WriteLine(a.stdout, "- %s [%s] from=%s subject=%s", item.ID, item.Status, from, subject)
-	}
-	if response.NextCursor != nil && *response.NextCursor != "" {
-		_ = output.WriteLine(a.stdout, "next_cursor: %s", *response.NextCursor)
-	}
-
-	return nil
+	return output.WriteJSON(a.stdout, response)
 }
 
-func (a *App) runEmailMessage(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) runEmailMessage(ctx context.Context, api *client.Client, args []string) error {
 	if len(args) != 2 || args[0] != "get" {
 		return usageError{Message: "usage: agentid email message get <message-id>"}
 	}
@@ -237,25 +227,10 @@ func (a *App) runEmailMessage(ctx context.Context, api *client.Client, jsonMode 
 		return err
 	}
 
-	if jsonMode {
-		return output.WriteJSON(a.stdout, response)
-	}
-
-	_ = output.WriteLine(a.stdout, "id: %s", response.ID)
-	_ = output.WriteLine(a.stdout, "status: %s", response.Status)
-	_ = output.WriteLine(a.stdout, "direction: %s", response.Direction)
-	_ = output.WriteLine(a.stdout, "from: %s", valueOr(response.From, ""))
-	_ = output.WriteLine(a.stdout, "to: %s", strings.Join(response.To, ", "))
-	_ = output.WriteLine(a.stdout, "subject: %s", valueOr(response.Subject, ""))
-	if response.Text != nil && *response.Text != "" {
-		_ = output.WriteLine(a.stdout, "")
-		_ = output.WriteLine(a.stdout, "%s", *response.Text)
-	}
-
-	return nil
+	return output.WriteJSON(a.stdout, response)
 }
 
-func (a *App) runEmailSend(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) runEmailSend(ctx context.Context, api *client.Client, args []string) error {
 	fs := flag.NewFlagSet("email send", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	input := fs.String("input", "", "")
@@ -273,17 +248,10 @@ func (a *App) runEmailSend(ctx context.Context, api *client.Client, jsonMode boo
 		return err
 	}
 
-	if jsonMode {
-		return output.WriteJSON(a.stdout, response)
-	}
-
-	_ = output.WriteLine(a.stdout, "status: %s", response.Status)
-	_ = output.WriteLine(a.stdout, "message_id: %s", response.Data.ID)
-	_ = output.WriteLine(a.stdout, "subject: %s", valueOr(response.Data.Subject, request.Subject))
-	return nil
+	return output.WriteJSON(a.stdout, response)
 }
 
-func (a *App) runEmailReply(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) runEmailReply(ctx context.Context, api *client.Client, args []string) error {
 	if len(args) == 0 {
 		return usageError{Message: "usage: agentid email reply <message-id> --input <path|->"}
 	}
@@ -309,17 +277,10 @@ func (a *App) runEmailReply(ctx context.Context, api *client.Client, jsonMode bo
 		return err
 	}
 
-	if jsonMode {
-		return output.WriteJSON(a.stdout, response)
-	}
-
-	_ = output.WriteLine(a.stdout, "status: %s", response.Status)
-	_ = output.WriteLine(a.stdout, "message_id: %s", response.Data.ID)
-	_ = output.WriteLine(a.stdout, "reply_to_message: %s", messageID)
-	return nil
+	return output.WriteJSON(a.stdout, response)
 }
 
-func (a *App) runSMS(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) runSMS(ctx context.Context, api *client.Client, args []string) error {
 	if len(args) == 0 {
 		return usageError{Message: "usage: agentid sms <number|messages|wait-for-code> ..."}
 	}
@@ -333,28 +294,17 @@ func (a *App) runSMS(ctx context.Context, api *client.Client, jsonMode bool, arg
 		if err != nil {
 			return err
 		}
-		if jsonMode {
-			return output.WriteJSON(a.stdout, response)
-		}
-		if response == nil {
-			return output.WriteLine(a.stdout, "No phone number is assigned.")
-		}
-		_ = output.WriteLine(a.stdout, "number: %s", response.Number)
-		_ = output.WriteLine(a.stdout, "provider: %s", response.Provider)
-		if response.CountryISO2 != nil && *response.CountryISO2 != "" {
-			_ = output.WriteLine(a.stdout, "country: %s", *response.CountryISO2)
-		}
-		return nil
+		return output.WriteJSON(a.stdout, response)
 	case "messages":
-		return a.runSMSMessages(ctx, api, jsonMode, args[1:])
+		return a.runSMSMessages(ctx, api, args[1:])
 	case "wait-for-code":
-		return a.runSMSWaitForCode(ctx, api, jsonMode, args[1:])
+		return a.runSMSWaitForCode(ctx, api, args[1:])
 	default:
 		return usageError{Message: fmt.Sprintf("unknown sms command %q", args[0])}
 	}
 }
 
-func (a *App) runSMSMessages(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) runSMSMessages(ctx context.Context, api *client.Client, args []string) error {
 	fs := flag.NewFlagSet("sms messages", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	limit := fs.Int("limit", 20, "")
@@ -369,18 +319,10 @@ func (a *App) runSMSMessages(ctx context.Context, api *client.Client, jsonMode b
 		return err
 	}
 
-	if jsonMode {
-		return output.WriteJSON(a.stdout, response)
-	}
-
-	_ = output.WriteLine(a.stdout, "messages: %d", len(response))
-	for _, item := range response {
-		_ = output.WriteLine(a.stdout, "- %s [%s] %s -> %s", item.MessageID, item.Direction, item.FromNumber, item.ToNumber)
-	}
-	return nil
+	return output.WriteJSON(a.stdout, response)
 }
 
-func (a *App) runSMSWaitForCode(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) runSMSWaitForCode(ctx context.Context, api *client.Client, args []string) error {
 	fs := flag.NewFlagSet("sms wait-for-code", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	input := fs.String("input", "", "")
@@ -398,19 +340,12 @@ func (a *App) runSMSWaitForCode(ctx context.Context, api *client.Client, jsonMod
 		return err
 	}
 
-	if jsonMode {
-		return output.WriteJSON(a.stdout, response)
-	}
-
-	_ = output.WriteLine(a.stdout, "code: %s", valueOr(response.Code, ""))
-	_ = output.WriteLine(a.stdout, "from: %s", response.FromNumber)
-	_ = output.WriteLine(a.stdout, "received_at: %s", response.ReceivedAt)
-	return nil
+	return output.WriteJSON(a.stdout, response)
 }
 
-func (a *App) runWallet(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) runWallet(ctx context.Context, api *client.Client, args []string) error {
 	if len(args) == 0 {
-		return usageError{Message: "usage: agentid wallet <balance|send> ..."}
+		return usageError{Message: "usage: agentid wallet <address|balance|policy|intents|send> ..."}
 	}
 
 	switch args[0] {
@@ -422,12 +357,7 @@ func (a *App) runWallet(ctx context.Context, api *client.Client, jsonMode bool, 
 		if err != nil {
 			return err
 		}
-		if jsonMode {
-			return output.WriteJSON(a.stdout, response)
-		}
-		_ = output.WriteLine(a.stdout, "address: %s", response.Address)
-		_ = output.WriteLine(a.stdout, "chain: %s", response.Chain)
-		return nil
+		return output.WriteJSON(a.stdout, response)
 	case "balance":
 		if len(args) != 1 {
 			return usageError{Message: "usage: agentid wallet balance"}
@@ -436,15 +366,7 @@ func (a *App) runWallet(ctx context.Context, api *client.Client, jsonMode bool, 
 		if err != nil {
 			return err
 		}
-		if jsonMode {
-			return output.WriteJSON(a.stdout, response)
-		}
-		_ = output.WriteLine(a.stdout, "wallet: %s", response.Address)
-		_ = output.WriteLine(a.stdout, "chain: %s", response.Chain)
-		for _, asset := range response.Assets {
-			_ = output.WriteLine(a.stdout, "- %s %s (%s atomic)", asset.FormattedAmount, asset.Symbol, asset.AmountAtomic)
-		}
-		return nil
+		return output.WriteJSON(a.stdout, response)
 	case "policy":
 		if len(args) != 1 {
 			return usageError{Message: "usage: agentid wallet policy"}
@@ -453,32 +375,17 @@ func (a *App) runWallet(ctx context.Context, api *client.Client, jsonMode bool, 
 		if err != nil {
 			return err
 		}
-		if jsonMode {
-			return output.WriteJSON(a.stdout, response)
-		}
-		_ = output.WriteLine(a.stdout, "asset: %s", response.Asset)
-		_ = output.WriteLine(a.stdout, "chain: %s", response.Chain)
-		_ = output.WriteLine(a.stdout, "decimals: %d", response.Decimals)
-		if response.MaxPerTxAtomic != nil {
-			_ = output.WriteLine(a.stdout, "max_per_tx_atomic: %s", *response.MaxPerTxAtomic)
-		}
-		if response.MaxDailyAtomic != nil {
-			_ = output.WriteLine(a.stdout, "max_daily_atomic: %s", *response.MaxDailyAtomic)
-		}
-		if len(response.AllowlistedAddresses) > 0 {
-			_ = output.WriteLine(a.stdout, "allowlisted_addresses: %s", strings.Join(response.AllowlistedAddresses, ", "))
-		}
-		return nil
+		return output.WriteJSON(a.stdout, response)
 	case "intents":
-		return a.runWalletIntents(ctx, api, jsonMode, args[1:])
+		return a.runWalletIntents(ctx, api, args[1:])
 	case "send":
-		return a.runWalletSend(ctx, api, jsonMode, args[1:])
+		return a.runWalletSend(ctx, api, args[1:])
 	default:
 		return usageError{Message: fmt.Sprintf("unknown wallet command %q", args[0])}
 	}
 }
 
-func (a *App) runWalletSend(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) runWalletSend(ctx context.Context, api *client.Client, args []string) error {
 	fs := flag.NewFlagSet("wallet send", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	input := fs.String("input", "", "")
@@ -496,18 +403,10 @@ func (a *App) runWalletSend(ctx context.Context, api *client.Client, jsonMode bo
 		return err
 	}
 
-	if jsonMode {
-		return output.WriteJSON(a.stdout, response)
-	}
-
-	_ = output.WriteLine(a.stdout, "intent_id: %s", response.ID)
-	_ = output.WriteLine(a.stdout, "status: %s", response.Status)
-	_ = output.WriteLine(a.stdout, "recipient: %s", response.RecipientAddress)
-	_ = output.WriteLine(a.stdout, "amount_atomic: %s %s", response.AmountAtomic, response.Asset)
-	return nil
+	return output.WriteJSON(a.stdout, response)
 }
 
-func (a *App) runWalletIntents(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+func (a *App) runWalletIntents(ctx context.Context, api *client.Client, args []string) error {
 	if len(args) > 0 && args[0] == "list" {
 		args = args[1:]
 	}
@@ -528,18 +427,7 @@ func (a *App) runWalletIntents(ctx context.Context, api *client.Client, jsonMode
 		return err
 	}
 
-	if jsonMode {
-		return output.WriteJSON(a.stdout, response)
-	}
-
-	_ = output.WriteLine(a.stdout, "intents: %d", len(response.Items))
-	for _, item := range response.Items {
-		_ = output.WriteLine(a.stdout, "- %s [%s] %s %s -> %s", item.ID, item.Status, item.AmountAtomic, item.Asset, item.RecipientAddress)
-	}
-	if response.NextCursor != nil && *response.NextCursor != "" {
-		_ = output.WriteLine(a.stdout, "next_cursor: %s", *response.NextCursor)
-	}
-	return nil
+	return output.WriteJSON(a.stdout, response)
 }
 
 func readInputJSON(path string, stdin io.Reader, destination any) error {
@@ -569,16 +457,16 @@ func readInputJSON(path string, stdin io.Reader, destination any) error {
 	return nil
 }
 
-func (a *App) writeError(jsonMode bool, err error) int {
+func (a *App) writeError(err error) int {
 	var usage usageError
 	if errors.As(err, &usage) {
-		a.writeLocalError(jsonMode, client.ErrorCategoryConfig, usage.Message, nil, "", 0)
+		a.writeLocalError(client.ErrorCategoryConfig, usage.Message, nil, "", 0)
 		return ExitUsage
 	}
 
 	var apiErr *client.Error
 	if errors.As(err, &apiErr) {
-		a.writeLocalError(jsonMode, apiErr.Category, apiErr.Message, apiErr.Detail, apiErr.Operation, apiErr.StatusCode)
+		a.writeLocalError(apiErr.Category, apiErr.Message, apiErr.Detail, apiErr.Operation, apiErr.StatusCode)
 		switch apiErr.Category {
 		case client.ErrorCategoryAuth:
 			return ExitAuth
@@ -593,12 +481,12 @@ func (a *App) writeError(jsonMode bool, err error) int {
 		}
 	}
 
-	a.writeLocalError(jsonMode, client.ErrorCategoryAPI, err.Error(), nil, "", 0)
+	a.writeLocalError(client.ErrorCategoryAPI, err.Error(), nil, "", 0)
 	return ExitUnexpected
 }
 
-func (a *App) writeLocalError(jsonMode bool, category string, message string, detail any, operation string, statusCode int) {
-	payload := structuredError{
+func (a *App) writeLocalError(category string, message string, detail any, operation string, statusCode int) {
+	_ = output.WriteJSON(a.stderr, structuredError{
 		Error: errorPayload{
 			Category:   category,
 			Detail:     detail,
@@ -606,63 +494,33 @@ func (a *App) writeLocalError(jsonMode bool, category string, message string, de
 			Operation:  operation,
 			StatusCode: statusCode,
 		},
-	}
-
-	if jsonMode {
-		_ = output.WriteJSON(a.stderr, payload)
-		return
-	}
-
-	_ = output.WriteLine(a.stderr, "Error [%s]: %s", category, message)
-	if detailText := detailAsText(detail); detailText != "" {
-		_ = output.WriteLine(a.stderr, "detail: %s", detailText)
-	}
+	})
 }
 
-func (a *App) printRootHelp() {
-	lines := []string{
-		"Usage:",
-		"  agentid [--json] [--base-url URL] [--agnt-key KEY] [--timeout DURATION] <command>",
-		"",
-		"Commands:",
-		"  agent whoami",
-		"  email inbox list",
-		"  email message get <message-id>",
-		"  email reply <message-id> --input <path|->",
-		"  email send --input <path|->",
-		"  sms number",
-		"  sms messages [--limit N] [--offset N]",
-		"  sms wait-for-code --input <path|->",
-		"  wallet address",
-		"  wallet balance",
-		"  wallet policy",
-		"  wallet intents [list] [--limit N] [--cursor CURSOR]",
-		"  wallet send --input <path|->",
-		"  version",
+func helpPayloadForCLI() helpPayload {
+	return helpPayload{
+		Name:  "agentid",
+		Usage: "agentid [--base-url URL] [--agnt-key KEY] [--timeout DURATION] <command>",
+		GlobalFlags: []string{
+			"--base-url",
+			"--agnt-key",
+			"--timeout",
+		},
+		Commands: []string{
+			"agent whoami",
+			"email inbox list",
+			"email message get <message-id>",
+			"email reply <message-id> --input <path|->",
+			"email send --input <path|->",
+			"sms number",
+			"sms messages [--limit N] [--offset N]",
+			"sms wait-for-code --input <path|->",
+			"wallet address",
+			"wallet balance",
+			"wallet policy",
+			"wallet intents [list] [--limit N] [--cursor CURSOR]",
+			"wallet send --input <path|->",
+			"version",
+		},
 	}
-	for _, line := range lines {
-		_ = output.WriteLine(a.stderr, "%s", line)
-	}
-}
-
-func detailAsText(detail any) string {
-	switch typed := detail.(type) {
-	case nil:
-		return ""
-	case string:
-		return typed
-	default:
-		body, err := json.Marshal(typed)
-		if err != nil {
-			return ""
-		}
-		return string(body)
-	}
-}
-
-func valueOr(value *string, fallback string) string {
-	if value == nil || *value == "" {
-		return fallback
-	}
-	return *value
 }

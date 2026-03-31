@@ -17,21 +17,18 @@ type GlobalOptions struct {
 	BaseURL string
 	AGNTKey string
 	Timeout string
-	JSON    bool
 }
 
 type Config struct {
 	BaseURL string
 	AGNTKey string
 	Timeout time.Duration
-	JSON    bool
 }
 
 func Resolve(opts GlobalOptions, getenv func(string) string) (Config, error) {
 	cfg := Config{
 		BaseURL: firstNonEmpty(opts.BaseURL, getenv("AGENTID_BASE_URL"), DefaultBaseURL),
 		AGNTKey: firstNonEmpty(opts.AGNTKey, getenv("AGENTID_AGNT_KEY")),
-		JSON:    opts.JSON,
 	}
 
 	timeout, err := resolveTimeout(opts.Timeout, getenv("AGENTID_TIMEOUT"))
@@ -80,4 +77,3 @@ func firstNonEmpty(values ...string) string {
 
 	return ""
 }
-

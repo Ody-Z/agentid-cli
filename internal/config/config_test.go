@@ -12,7 +12,6 @@ func TestResolvePrefersFlagsOverEnv(t *testing.T) {
 		BaseURL: "https://flag.example",
 		AGNTKey: "agnt_flag",
 		Timeout: "45s",
-		JSON:    true,
 	}, func(key string) string {
 		switch key {
 		case "AGENTID_BASE_URL":
@@ -37,9 +36,6 @@ func TestResolvePrefersFlagsOverEnv(t *testing.T) {
 	}
 	if cfg.Timeout != 45*time.Second {
 		t.Fatalf("Timeout = %v", cfg.Timeout)
-	}
-	if !cfg.JSON {
-		t.Fatal("JSON = false, want true")
 	}
 }
 
@@ -67,4 +63,3 @@ func TestResolveRequiresAGNTKey(t *testing.T) {
 		t.Fatal("Resolve() error = nil, want error")
 	}
 }
-

@@ -44,7 +44,7 @@ Global flags override environment variables.
 
 ```bash
 agentid agent whoami
-agentid --json email inbox list --limit 10
+agentid email inbox list --limit 10
 agentid email message get msg_123
 agentid email reply msg_123 --input reply.json
 agentid email send --input send-email.json
@@ -58,8 +58,6 @@ agentid wallet send --input transfer.json
 ```
 
 Commands that accept complex request bodies read JSON from `--input`. Use `--input -` to read from `stdin`.
-
-When `--json` is set:
 
 - success payloads are written as stable JSON to `stdout`
 - structured errors are written as JSON to `stderr`
