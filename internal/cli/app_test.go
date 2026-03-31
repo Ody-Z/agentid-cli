@@ -165,6 +165,54 @@ func TestJSONModeSuccessForAllShippedCommands(t *testing.T) {
 			}`,
 		},
 		{
+			name:            "email reply",
+			args:            []string{"--json", "email", "reply", "msg_123", "--input", "-"},
+			stdin:           `{"body_text":"Thanks for your message"}`,
+			wantMethod:      http.MethodPost,
+			wantPath:        "/v1/email/reply/msg_123",
+			wantRequestJSON: `{"body_text":"Thanks for your message"}`,
+			responseBody: `{
+				"status":"sent",
+				"data":{
+					"id":"reply_123",
+					"direction":"outbound",
+					"status":"queued",
+					"created_at":"2026-03-13T00:01:00+00:00",
+					"to":["sender@example.com"],
+					"cc":[],
+					"bcc":[],
+					"reply_to":[],
+					"attachments":[],
+					"headers":{},
+					"parsed_data":{}
+				}
+			}`,
+			wantJSON: `{
+				"status":"sent",
+				"data":{
+					"id":"reply_123",
+					"direction":"outbound",
+					"from":null,
+					"internet_message_id":null,
+					"provider_message_id":null,
+					"subject":null,
+					"status":"queued",
+					"created_at":"2026-03-13T00:01:00+00:00",
+					"to":["sender@example.com"],
+					"cc":[],
+					"bcc":[],
+					"reply_to":[],
+					"text":null,
+					"html":null,
+					"attachments":[],
+					"headers":{},
+					"parsed_data":{},
+					"received_at":null,
+					"sent_at":null
+				}
+			}`,
+		},
+		{
 			name:            "email send",
 			args:            []string{"--json", "email", "send", "--input", "-"},
 			stdin:           `{"to":["user@example.com"],"subject":"Hello from AgentID","body_text":"This email was sent with AGNT_KEY.","category":"transactional"}`,
@@ -303,6 +351,92 @@ func TestJSONModeSuccessForAllShippedCommands(t *testing.T) {
 					{"asset":"ETH","chain":"base","token_address":null,"decimals":18,"amount_atomic":"0","formatted_amount":"0","symbol":"ETH"},
 					{"asset":"USDC","chain":"base","token_address":"0x833589fCD6EDb6E08f4c7C32D4f71b54bdA02913","decimals":6,"amount_atomic":"0","formatted_amount":"0","symbol":"USDC"}
 				]
+			}`,
+		},
+		{
+			name:       "wallet address",
+			args:       []string{"--json", "wallet", "address"},
+			wantMethod: http.MethodGet,
+			wantPath:   "/v1/wallet/address",
+			responseBody: `{
+				"address":"0xabc",
+				"chain":"base"
+			}`,
+			wantJSON: `{
+				"address":"0xabc",
+				"chain":"base"
+			}`,
+		},
+		{
+			name:       "wallet policy",
+			args:       []string{"--json", "wallet", "policy"},
+			wantMethod: http.MethodGet,
+			wantPath:   "/v1/wallet/policy",
+			responseBody: `{
+				"asset":"USDC",
+				"chain":"base",
+				"token_address":"0x833589fCD6EDb6E08f4c7C32D4f71b54bdA02913",
+				"decimals":6,
+				"max_per_tx_atomic":"1000000",
+				"max_daily_atomic":"10000000",
+				"allowlisted_addresses":["0x1111111111111111111111111111111111111111"]
+			}`,
+			wantJSON: `{
+				"asset":"USDC",
+				"chain":"base",
+				"token_address":"0x833589fCD6EDb6E08f4c7C32D4f71b54bdA02913",
+				"decimals":6,
+				"max_per_tx_atomic":"1000000",
+				"max_daily_atomic":"10000000",
+				"allowlisted_addresses":["0x1111111111111111111111111111111111111111"]
+			}`,
+		},
+		{
+			name:       "wallet intents",
+			args:       []string{"--json", "wallet", "intents", "--limit", "20", "--cursor", "next-page-token"},
+			wantMethod: http.MethodGet,
+			wantPath:   "/v1/wallet/intents",
+			wantQuery: map[string]string{
+				"limit":  "20",
+				"cursor": "next-page-token",
+			},
+			responseBody: `{
+				"items":[
+					{
+						"id":"uuid",
+						"status":"pending_confirmation",
+						"asset":"USDC",
+						"chain":"base",
+						"token_address":"0x833589fCD6EDb6E08f4c7C32D4f71b54bdA02913",
+						"recipient_address":"0x1111111111111111111111111111111111111111",
+						"amount_atomic":"1000000",
+						"tx_hash":null,
+						"failure_reason":null,
+						"created_at":"2026-03-13T00:00:00Z",
+						"updated_at":"2026-03-13T00:00:00Z",
+						"confirmed_at":null
+					}
+				],
+				"next_cursor":"next-page-token-2"
+			}`,
+			wantJSON: `{
+				"items":[
+					{
+						"id":"uuid",
+						"status":"pending_confirmation",
+						"asset":"USDC",
+						"chain":"base",
+						"token_address":"0x833589fCD6EDb6E08f4c7C32D4f71b54bdA02913",
+						"recipient_address":"0x1111111111111111111111111111111111111111",
+						"amount_atomic":"1000000",
+						"tx_hash":null,
+						"failure_reason":null,
+						"created_at":"2026-03-13T00:00:00Z",
+						"updated_at":"2026-03-13T00:00:00Z",
+						"confirmed_at":null
+					}
+				],
+				"next_cursor":"next-page-token-2"
 			}`,
 		},
 		{
@@ -479,6 +613,67 @@ func TestHumanReadableSmokeOutput(t *testing.T) {
 				"chain: base",
 				"- 0 ETH (0 atomic)",
 				"- 0 USDC (0 atomic)",
+			},
+		},
+		{
+			name: "wallet address",
+			args: []string{"wallet", "address"},
+			responseBody: `{
+				"address":"0xabc",
+				"chain":"base"
+			}`,
+			expectedLines: []string{
+				"address: 0xabc",
+				"chain: base",
+			},
+		},
+		{
+			name: "wallet policy",
+			args: []string{"wallet", "policy"},
+			responseBody: `{
+				"asset":"USDC",
+				"chain":"base",
+				"token_address":"0x833589fCD6EDb6E08f4c7C32D4f71b54bdA02913",
+				"decimals":6,
+				"max_per_tx_atomic":"1000000",
+				"max_daily_atomic":"10000000",
+				"allowlisted_addresses":["0x1111111111111111111111111111111111111111"]
+			}`,
+			expectedLines: []string{
+				"asset: USDC",
+				"chain: base",
+				"decimals: 6",
+				"max_per_tx_atomic: 1000000",
+				"max_daily_atomic: 10000000",
+				"allowlisted_addresses: 0x1111111111111111111111111111111111111111",
+			},
+		},
+		{
+			name: "wallet intents",
+			args: []string{"wallet", "intents"},
+			responseBody: `{
+				"items":[
+					{
+						"id":"uuid",
+						"status":"pending_confirmation",
+						"asset":"USDC",
+						"chain":"base",
+						"token_address":"0x833589fCD6EDb6E08f4c7C32D4f71b54bdA02913",
+						"recipient_address":"0x1111111111111111111111111111111111111111",
+						"amount_atomic":"1000000",
+						"tx_hash":null,
+						"failure_reason":null,
+						"created_at":"2026-03-13T00:00:00Z",
+						"updated_at":"2026-03-13T00:00:00Z",
+						"confirmed_at":null
+					}
+				],
+				"next_cursor":"next-page-token"
+			}`,
+			expectedLines: []string{
+				"intents: 1",
+				"- uuid [pending_confirmation] 1000000 USDC -> 0x1111111111111111111111111111111111111111",
+				"next_cursor: next-page-token",
 			},
 		},
 	}

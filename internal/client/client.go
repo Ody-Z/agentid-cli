@@ -69,6 +69,12 @@ func (c *Client) SendEmail(ctx context.Context, request SendEmailRequest) (Email
 	return response, err
 }
 
+func (c *Client) ReplyEmail(ctx context.Context, messageID string, request ReplyEmailRequest) (EmailSendResponse, error) {
+	var response EmailSendResponse
+	err := c.doJSON(ctx, http.MethodPost, "/v1/email/reply/"+url.PathEscape(messageID), nil, request, &response)
+	return response, err
+}
+
 func (c *Client) GetPhoneNumber(ctx context.Context) (*PhoneNumberResponse, error) {
 	var response *PhoneNumberResponse
 	err := c.doJSON(ctx, http.MethodGet, "/v1/sms/number", nil, nil, &response)
@@ -101,6 +107,32 @@ func (c *Client) WaitForCode(ctx context.Context, request WaitForCodeRequest) (V
 func (c *Client) WalletBalance(ctx context.Context) (WalletBalanceResponse, error) {
 	var response WalletBalanceResponse
 	err := c.doJSON(ctx, http.MethodGet, "/v1/wallet/balance", nil, nil, &response)
+	return response, err
+}
+
+func (c *Client) WalletAddress(ctx context.Context) (WalletAddressResponse, error) {
+	var response WalletAddressResponse
+	err := c.doJSON(ctx, http.MethodGet, "/v1/wallet/address", nil, nil, &response)
+	return response, err
+}
+
+func (c *Client) WalletPolicy(ctx context.Context) (SpendPolicyResponse, error) {
+	var response SpendPolicyResponse
+	err := c.doJSON(ctx, http.MethodGet, "/v1/wallet/policy", nil, nil, &response)
+	return response, err
+}
+
+func (c *Client) WalletIntents(ctx context.Context, limit int, cursor string) (TransferIntentListResponse, error) {
+	query := url.Values{}
+	if limit > 0 {
+		query.Set("limit", fmt.Sprintf("%d", limit))
+	}
+	if cursor != "" {
+		query.Set("cursor", cursor)
+	}
+
+	var response TransferIntentListResponse
+	err := c.doJSON(ctx, http.MethodGet, "/v1/wallet/intents", query, nil, &response)
 	return response, err
 }
 
@@ -158,4 +190,3 @@ func (c *Client) doJSON(ctx context.Context, method string, path string, query u
 
 	return json.Unmarshal(payload, responseBody)
 }
-

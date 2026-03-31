@@ -10,22 +10,19 @@ import (
 )
 
 var implementedRuntimeRoutes = map[string]string{
-	"GET /v1/agents/me":                "agent whoami",
-	"GET /v1/email/inbox":              "email inbox list",
+	"GET /v1/agents/me":                   "agent whoami",
+	"GET /v1/email/inbox":                 "email inbox list",
 	"GET /v1/email/messages/{message_id}": "email message get",
-	"POST /v1/email/send":              "email send",
-	"GET /v1/sms/number":               "sms number",
-	"GET /v1/sms/messages":             "sms messages",
-	"POST /v1/sms/wait-for-code":       "sms wait-for-code",
-	"GET /v1/wallet/balance":           "wallet balance",
-	"POST /v1/wallet/send":             "wallet send",
-}
-
-var documentedSpecGaps = map[string]string{
 	"POST /v1/email/reply/{message_id}": "email reply",
+	"POST /v1/email/send":               "email send",
+	"GET /v1/sms/number":                "sms number",
+	"GET /v1/sms/messages":              "sms messages",
+	"POST /v1/sms/wait-for-code":        "sms wait-for-code",
 	"GET /v1/wallet/address":            "wallet address",
-	"GET /v1/wallet/policy":             "wallet policy",
+	"GET /v1/wallet/balance":            "wallet balance",
 	"GET /v1/wallet/intents":            "wallet intents",
+	"GET /v1/wallet/policy":             "wallet policy",
+	"POST /v1/wallet/send":              "wallet send",
 }
 
 func TestRuntimeRouteCoverageMatrixMatchesVendoredOpenAPI(t *testing.T) {
@@ -59,9 +56,6 @@ func TestRuntimeRouteCoverageMatrixMatchesVendoredOpenAPI(t *testing.T) {
 	for route := range implementedRuntimeRoutes {
 		expected = append(expected, route)
 	}
-	for route := range documentedSpecGaps {
-		expected = append(expected, route)
-	}
 	sort.Strings(expected)
 
 	if len(actual) != len(expected) {
@@ -71,15 +65,5 @@ func TestRuntimeRouteCoverageMatrixMatchesVendoredOpenAPI(t *testing.T) {
 		if expected[i] != actual[i] {
 			t.Fatalf("runtime route mismatch\nwant: %v\ngot: %v", expected, actual)
 		}
-	}
-}
-
-func TestDocumentedSpecGapsStayVisible(t *testing.T) {
-	for route, command := range documentedSpecGaps {
-		route := route
-		command := command
-		t.Run(route, func(t *testing.T) {
-			t.Skipf("public API route is documented but missing CLI surface: %s", command)
-		})
 	}
 }

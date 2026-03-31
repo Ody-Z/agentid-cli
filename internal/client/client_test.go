@@ -456,6 +456,55 @@ func TestSendEmailMapsValidationAndThrottleErrors(t *testing.T) {
 	}
 }
 
+func TestReplyEmailUsesPathAndBody(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/email/reply/msg_123" {
+			t.Fatalf("path = %s", r.URL.Path)
+		}
+		if r.Method != http.MethodPost {
+			t.Fatalf("method = %s", r.Method)
+		}
+
+		var request ReplyEmailRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("Decode() error = %v", err)
+		}
+		if request.BodyText != "Thanks for your message" {
+			t.Fatalf("request.BodyText = %q", request.BodyText)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"status":"sent",
+			"data":{
+				"id":"reply_123",
+				"direction":"outbound",
+				"status":"queued",
+				"created_at":"2026-03-13T00:01:00+00:00",
+				"to":["sender@example.com"],
+				"cc":[],
+				"bcc":[],
+				"reply_to":[],
+				"attachments":[],
+				"headers":{},
+				"parsed_data":{}
+			}
+		}`)
+	}))
+	defer server.Close()
+
+	cli := New(server.URL, "agnt_test", 5*time.Second, server.Client())
+	response, err := cli.ReplyEmail(context.Background(), "msg_123", ReplyEmailRequest{BodyText: "Thanks for your message"})
+	if err != nil {
+		t.Fatalf("ReplyEmail() error = %v", err)
+	}
+	if response.Status != "sent" || response.Data.ID != "reply_123" {
+		t.Fatalf("unexpected response: %+v", response)
+	}
+}
+
 func TestGetPhoneNumberHandlesProvisionedAndNullResponses(t *testing.T) {
 	t.Parallel()
 
@@ -722,6 +771,110 @@ func TestWalletBalanceParsesResponseAndMapsErrors(t *testing.T) {
 			_, err := cli.WalletBalance(context.Background())
 			expectAPIError(t, err, tt.wantCategory, tt.statusCode, tt.wantDetailSub)
 		})
+	}
+}
+
+func TestWalletAddressParsesResponse(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/wallet/address" {
+			t.Fatalf("path = %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"address":"0xabc","chain":"base"}`)
+	}))
+	defer server.Close()
+
+	cli := New(server.URL, "agnt_test", 5*time.Second, server.Client())
+	response, err := cli.WalletAddress(context.Background())
+	if err != nil {
+		t.Fatalf("WalletAddress() error = %v", err)
+	}
+	if response.Address != "0xabc" || response.Chain != "base" {
+		t.Fatalf("unexpected response: %+v", response)
+	}
+}
+
+func TestWalletPolicyParsesResponse(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/wallet/policy" {
+			t.Fatalf("path = %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"asset":"USDC",
+			"chain":"base",
+			"token_address":"0x833589fCD6EDb6E08f4c7C32D4f71b54bdA02913",
+			"decimals":6,
+			"max_per_tx_atomic":"1000000",
+			"max_daily_atomic":"10000000",
+			"allowlisted_addresses":["0x1111111111111111111111111111111111111111"]
+		}`)
+	}))
+	defer server.Close()
+
+	cli := New(server.URL, "agnt_test", 5*time.Second, server.Client())
+	response, err := cli.WalletPolicy(context.Background())
+	if err != nil {
+		t.Fatalf("WalletPolicy() error = %v", err)
+	}
+	if response.Asset != "USDC" || response.Decimals != 6 {
+		t.Fatalf("unexpected response: %+v", response)
+	}
+	if len(response.AllowlistedAddresses) != 1 {
+		t.Fatalf("allowlisted = %#v", response.AllowlistedAddresses)
+	}
+}
+
+func TestWalletIntentsIncludesQueryAndParsesResponse(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/wallet/intents" {
+			t.Fatalf("path = %s", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("limit"); got != "20" {
+			t.Fatalf("limit = %q", got)
+		}
+		if got := r.URL.Query().Get("cursor"); got != "next-page-token" {
+			t.Fatalf("cursor = %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"items":[
+				{
+					"id":"uuid",
+					"status":"pending_confirmation",
+					"asset":"USDC",
+					"chain":"base",
+					"token_address":"0x833589fCD6EDb6E08f4c7C32D4f71b54bdA02913",
+					"recipient_address":"0x1111111111111111111111111111111111111111",
+					"amount_atomic":"1000000",
+					"tx_hash":null,
+					"failure_reason":null,
+					"created_at":"2026-03-13T00:00:00Z",
+					"updated_at":"2026-03-13T00:00:00Z",
+					"confirmed_at":null
+				}
+			],
+			"next_cursor":"next-page-token-2"
+		}`)
+	}))
+	defer server.Close()
+
+	cli := New(server.URL, "agnt_test", 5*time.Second, server.Client())
+	response, err := cli.WalletIntents(context.Background(), 20, "next-page-token")
+	if err != nil {
+		t.Fatalf("WalletIntents() error = %v", err)
+	}
+	if len(response.Items) != 1 || response.Items[0].ID != "uuid" {
+		t.Fatalf("unexpected response: %+v", response)
+	}
+	if response.NextCursor == nil || *response.NextCursor != "next-page-token-2" {
+		t.Fatalf("next cursor = %#v", response.NextCursor)
 	}
 }
 

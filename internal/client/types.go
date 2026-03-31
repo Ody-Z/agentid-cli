@@ -37,10 +37,14 @@ type WalletOut struct {
 }
 
 type SpendPolicyOut struct {
-	Allowed         *bool   `json:"allowed"`
-	DailyLimitFiat  *string `json:"daily_limit_fiat"`
-	RemainingFiat   *string `json:"remaining_fiat"`
-	SettlementAsset *string `json:"settlement_asset"`
+	AllowlistedAddresses []string `json:"allowlisted_addresses"`
+	Asset                string   `json:"asset"`
+	Chain                string   `json:"chain"`
+	Decimals             int      `json:"decimals"`
+	ID                   string   `json:"id"`
+	MaxDailyAtomic       *string  `json:"max_daily_atomic"`
+	MaxPerTxAtomic       *string  `json:"max_per_tx_atomic"`
+	TokenAddress         *string  `json:"token_address"`
 }
 
 type EmailInboxListResponse struct {
@@ -86,6 +90,10 @@ type EmailSendResponse struct {
 	Status string               `json:"status"`
 }
 
+type ReplyEmailRequest struct {
+	BodyText string `json:"body_text"`
+}
+
 type PhoneNumberResponse struct {
 	CountryISO2 *string `json:"country_iso2"`
 	Number      string  `json:"number"`
@@ -122,6 +130,21 @@ type WalletBalanceResponse struct {
 	WalletID string               `json:"wallet_id"`
 }
 
+type WalletAddressResponse struct {
+	Address string `json:"address"`
+	Chain   string `json:"chain"`
+}
+
+type SpendPolicyResponse struct {
+	AllowlistedAddresses []string `json:"allowlisted_addresses"`
+	Asset                string   `json:"asset"`
+	Chain                string   `json:"chain"`
+	Decimals             int      `json:"decimals"`
+	MaxDailyAtomic       *string  `json:"max_daily_atomic"`
+	MaxPerTxAtomic       *string  `json:"max_per_tx_atomic"`
+	TokenAddress         *string  `json:"token_address"`
+}
+
 type WalletAssetBalance struct {
 	AmountAtomic    string  `json:"amount_atomic"`
 	Asset           string  `json:"asset"`
@@ -155,3 +178,7 @@ type TransferIntentOut struct {
 	UpdatedAt        string  `json:"updated_at"`
 }
 
+type TransferIntentListResponse struct {
+	Items      []TransferIntentOut `json:"items"`
+	NextCursor *string             `json:"next_cursor"`
+}

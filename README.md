@@ -17,11 +17,15 @@ The v1 runtime surface currently targets:
 - `agent whoami`
 - `email inbox list`
 - `email message get`
+- `email reply`
 - `email send`
 - `sms number`
 - `sms messages`
 - `sms wait-for-code`
+- `wallet address`
 - `wallet balance`
+- `wallet policy`
+- `wallet intents`
 - `wallet send`
 
 ## Configuration
@@ -42,10 +46,14 @@ Global flags override environment variables.
 agentid agent whoami
 agentid --json email inbox list --limit 10
 agentid email message get msg_123
+agentid email reply msg_123 --input reply.json
 agentid email send --input send-email.json
 agentid sms number
 agentid sms wait-for-code --input -
+agentid wallet address
 agentid wallet balance
+agentid wallet policy
+agentid wallet intents --limit 10
 agentid wallet send --input transfer.json
 ```
 
@@ -97,4 +105,3 @@ The CLI should only depend on public contract artifacts and public error semanti
 ## Development status
 
 This repository ships a thin hand-written client first. OpenAPI-based code generation can be introduced later if the public surface becomes stable enough to justify it, but ergonomic command behavior and output shape remain hand-owned in this repo.
-

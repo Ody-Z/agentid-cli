@@ -182,6 +182,8 @@ func (a *App) runEmail(ctx context.Context, api *client.Client, jsonMode bool, a
 		return a.runEmailInbox(ctx, api, jsonMode, args[1:])
 	case "message":
 		return a.runEmailMessage(ctx, api, jsonMode, args[1:])
+	case "reply":
+		return a.runEmailReply(ctx, api, jsonMode, args[1:])
 	case "send":
 		return a.runEmailSend(ctx, api, jsonMode, args[1:])
 	default:
@@ -281,6 +283,42 @@ func (a *App) runEmailSend(ctx context.Context, api *client.Client, jsonMode boo
 	return nil
 }
 
+func (a *App) runEmailReply(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+	if len(args) == 0 {
+		return usageError{Message: "usage: agentid email reply <message-id> --input <path|->"}
+	}
+
+	messageID := args[0]
+	fs := flag.NewFlagSet("email reply", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	input := fs.String("input", "", "")
+	if err := fs.Parse(args[1:]); err != nil {
+		return usageError{Message: err.Error()}
+	}
+	if fs.NArg() != 0 {
+		return usageError{Message: "usage: agentid email reply <message-id> --input <path|->"}
+	}
+
+	var request client.ReplyEmailRequest
+	if err := readInputJSON(*input, a.stdin, &request); err != nil {
+		return usageError{Message: err.Error()}
+	}
+
+	response, err := api.ReplyEmail(ctx, messageID, request)
+	if err != nil {
+		return err
+	}
+
+	if jsonMode {
+		return output.WriteJSON(a.stdout, response)
+	}
+
+	_ = output.WriteLine(a.stdout, "status: %s", response.Status)
+	_ = output.WriteLine(a.stdout, "message_id: %s", response.Data.ID)
+	_ = output.WriteLine(a.stdout, "reply_to_message: %s", messageID)
+	return nil
+}
+
 func (a *App) runSMS(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
 	if len(args) == 0 {
 		return usageError{Message: "usage: agentid sms <number|messages|wait-for-code> ..."}
@@ -376,6 +414,20 @@ func (a *App) runWallet(ctx context.Context, api *client.Client, jsonMode bool, 
 	}
 
 	switch args[0] {
+	case "address":
+		if len(args) != 1 {
+			return usageError{Message: "usage: agentid wallet address"}
+		}
+		response, err := api.WalletAddress(ctx)
+		if err != nil {
+			return err
+		}
+		if jsonMode {
+			return output.WriteJSON(a.stdout, response)
+		}
+		_ = output.WriteLine(a.stdout, "address: %s", response.Address)
+		_ = output.WriteLine(a.stdout, "chain: %s", response.Chain)
+		return nil
 	case "balance":
 		if len(args) != 1 {
 			return usageError{Message: "usage: agentid wallet balance"}
@@ -393,6 +445,32 @@ func (a *App) runWallet(ctx context.Context, api *client.Client, jsonMode bool, 
 			_ = output.WriteLine(a.stdout, "- %s %s (%s atomic)", asset.FormattedAmount, asset.Symbol, asset.AmountAtomic)
 		}
 		return nil
+	case "policy":
+		if len(args) != 1 {
+			return usageError{Message: "usage: agentid wallet policy"}
+		}
+		response, err := api.WalletPolicy(ctx)
+		if err != nil {
+			return err
+		}
+		if jsonMode {
+			return output.WriteJSON(a.stdout, response)
+		}
+		_ = output.WriteLine(a.stdout, "asset: %s", response.Asset)
+		_ = output.WriteLine(a.stdout, "chain: %s", response.Chain)
+		_ = output.WriteLine(a.stdout, "decimals: %d", response.Decimals)
+		if response.MaxPerTxAtomic != nil {
+			_ = output.WriteLine(a.stdout, "max_per_tx_atomic: %s", *response.MaxPerTxAtomic)
+		}
+		if response.MaxDailyAtomic != nil {
+			_ = output.WriteLine(a.stdout, "max_daily_atomic: %s", *response.MaxDailyAtomic)
+		}
+		if len(response.AllowlistedAddresses) > 0 {
+			_ = output.WriteLine(a.stdout, "allowlisted_addresses: %s", strings.Join(response.AllowlistedAddresses, ", "))
+		}
+		return nil
+	case "intents":
+		return a.runWalletIntents(ctx, api, jsonMode, args[1:])
 	case "send":
 		return a.runWalletSend(ctx, api, jsonMode, args[1:])
 	default:
@@ -426,6 +504,41 @@ func (a *App) runWalletSend(ctx context.Context, api *client.Client, jsonMode bo
 	_ = output.WriteLine(a.stdout, "status: %s", response.Status)
 	_ = output.WriteLine(a.stdout, "recipient: %s", response.RecipientAddress)
 	_ = output.WriteLine(a.stdout, "amount_atomic: %s %s", response.AmountAtomic, response.Asset)
+	return nil
+}
+
+func (a *App) runWalletIntents(ctx context.Context, api *client.Client, jsonMode bool, args []string) error {
+	if len(args) > 0 && args[0] == "list" {
+		args = args[1:]
+	}
+
+	fs := flag.NewFlagSet("wallet intents", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	limit := fs.Int("limit", 20, "")
+	cursor := fs.String("cursor", "", "")
+	if err := fs.Parse(args); err != nil {
+		return usageError{Message: err.Error()}
+	}
+	if fs.NArg() != 0 {
+		return usageError{Message: "usage: agentid wallet intents [list] [--limit N] [--cursor CURSOR]"}
+	}
+
+	response, err := api.WalletIntents(ctx, *limit, *cursor)
+	if err != nil {
+		return err
+	}
+
+	if jsonMode {
+		return output.WriteJSON(a.stdout, response)
+	}
+
+	_ = output.WriteLine(a.stdout, "intents: %d", len(response.Items))
+	for _, item := range response.Items {
+		_ = output.WriteLine(a.stdout, "- %s [%s] %s %s -> %s", item.ID, item.Status, item.AmountAtomic, item.Asset, item.RecipientAddress)
+	}
+	if response.NextCursor != nil && *response.NextCursor != "" {
+		_ = output.WriteLine(a.stdout, "next_cursor: %s", *response.NextCursor)
+	}
 	return nil
 }
 
@@ -515,11 +628,15 @@ func (a *App) printRootHelp() {
 		"  agent whoami",
 		"  email inbox list",
 		"  email message get <message-id>",
+		"  email reply <message-id> --input <path|->",
 		"  email send --input <path|->",
 		"  sms number",
 		"  sms messages [--limit N] [--offset N]",
 		"  sms wait-for-code --input <path|->",
+		"  wallet address",
 		"  wallet balance",
+		"  wallet policy",
+		"  wallet intents [list] [--limit N] [--cursor CURSOR]",
 		"  wallet send --input <path|->",
 		"  version",
 	}
